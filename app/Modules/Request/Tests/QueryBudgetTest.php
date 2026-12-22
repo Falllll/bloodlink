@@ -163,11 +163,17 @@ final class QueryBudgetTest extends TestCase
             SELECT gen_random_uuid(), ?, ?, 5000, now(), now(), now(), 'stopped_manually', now(), now()
             FROM generate_series(1, 200)
         SQL, [$request->id, $actor]);
+        // ORDER BY WAJIB: urutan baris CROSS JOIN tidak dijamin, planner memilih sisi luar
+        // dari statistik donors/donor_campaigns yang berubah-ubah antar run. Kalau donor di
+        // luar, 200 undangan satu donor menumpuk di beberapa halaman, Bitmap Heap Scan + Sort
+        // jadi murah (cost 19, bukan 154) dan test ini merah tanpa ada kode yang berubah.
+        // Per kampanye seperti di produksi: satu tahap kampanye menyisipkan semua donornya.
         DB::statement(<<<'SQL'
             INSERT INTO donor_campaign_contacts (public_id, donor_campaign_id, donor_id, radius_meters, distance_meters,
                                                  contacted_at, created_at, updated_at)
             SELECT gen_random_uuid(), c.id, d.id, 5000, 1000, now() - (c.id * d.id) * INTERVAL '1 minute', now(), now()
             FROM donor_campaigns c CROSS JOIN donors d
+            ORDER BY c.id, d.id
         SQL);
         DB::statement('ANALYZE donor_campaign_contacts');
 
